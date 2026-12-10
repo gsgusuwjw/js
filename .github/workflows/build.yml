@@ -1,0 +1,389 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+
+      - name: Generate Project Files
+        run: |
+          mkdir -p app/src/main/res/layout app/src/main/java/com/example/bassapp
+
+          cat << 'EOF' > settings.gradle.kts
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "BassBooster"
+          include(":app")
+          EOF
+
+          cat << 'EOF' > build.gradle.kts
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          EOF
+
+          cat << 'EOF' > gradle.properties
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          kotlin.code.style=official
+          android.nonTransitiveRClass=true
+          EOF
+
+          cat << 'EOF' > app/build.gradle.kts
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+
+          android {
+              namespace = "com.example.bassapp"
+              compileSdk = 34
+
+              defaultConfig {
+                  applicationId = "com.example.bassapp"
+                  minSdk = 24
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+
+              buildTypes {
+                  release {
+                      isMinifyEnabled = false
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+
+          dependencies {
+              implementation("androidx.core:core-ktx:1.13.1")
+              implementation("androidx.appcompat:appcompat:1.7.0")
+              implementation("androidx.activity:activity-ktx:1.9.1")
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:allowBackup="true"
+                  android:label="Bass Booster"
+                  android:supportsRtl="true"
+                  android:theme="@style/Theme.AppCompat.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/layout/activity_main.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="#121212"
+              android:fillViewport="true">
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:orientation="vertical"
+                  android:padding="20dp">
+
+                  <TextView
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:text="BASS BOOSTER"
+                      android:textColor="#FFFFFF"
+                      android:textSize="26sp"
+                      android:textStyle="bold"
+                      android:gravity="center"
+                      android:layout_marginBottom="16dp" />
+
+                  <Button
+                      android:id="@+id/btnPick"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:text="Choose Song" />
+
+                  <TextView
+                      android:id="@+id/trackName"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:text="No song selected"
+                      android:textColor="#BBBBBB"
+                      android:gravity="center"
+                      android:padding="8dp" />
+
+                  <Button
+                      android:id="@+id/btnPlay"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:text="Play / Pause" />
+
+                  <TextView
+                      android:id="@+id/volLabel"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:text="Volume: 100%"
+                      android:textColor="#FFFFFF"
+                      android:textSize="20sp"
+                      android:gravity="center"
+                      android:layout_marginTop="24dp" />
+
+                  <SeekBar
+                      android:id="@+id/volSlider"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:max="200"
+                      android:progress="100"
+                      android:layout_marginBottom="24dp" />
+
+                  <GridLayout
+                      android:id="@+id/effectGrid"
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:columnCount="2" />
+              </LinearLayout>
+          </ScrollView>
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/example/bassapp/MainActivity.kt
+          package com.example.bassapp
+
+          import android.content.res.ColorStateList
+          import android.graphics.Color
+          import android.media.MediaPlayer
+          import android.media.audiofx.*
+          import android.net.Uri
+          import android.os.Bundle
+          import android.provider.OpenableColumns
+          import android.widget.*
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.appcompat.app.AppCompatActivity
+
+          class MainActivity : AppCompatActivity() {
+
+              private var player: MediaPlayer? = null
+              private var bassFx: BassBoost? = null
+              private var loudFx: LoudnessEnhancer? = null
+              private var eqFx: Equalizer? = null
+              private var virtFx: Virtualizer? = null
+
+              private var volume = 100
+              private val active = mutableSetOf<String>()
+              private val buttons = mutableMapOf<String, Button>()
+
+              private val effectNames = listOf(
+                  "Bass Boost", "Full Bass Distort", "Treble Boost",
+                  "Vocal Boost", "3D Surround", "Loud Mode", "Reset All"
+              )
+
+              private val picker =
+                  registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                      if (uri != null) loadTrack(uri)
+                  }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  setContentView(R.layout.activity_main)
+
+                  findViewById<Button>(R.id.btnPick).setOnClickListener {
+                      picker.launch(arrayOf("audio/*"))
+                  }
+                  findViewById<Button>(R.id.btnPlay).setOnClickListener {
+                      player?.let { if (it.isPlaying) it.pause() else it.start() }
+                  }
+
+                  val label = findViewById<TextView>(R.id.volLabel)
+                  findViewById<SeekBar>(R.id.volSlider).setOnSeekBarChangeListener(
+                      object : SeekBar.OnSeekBarChangeListener {
+                          override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                              volume = p
+                              label.text = "Volume: $p%"
+                              applyAll()
+                          }
+                          override fun onStartTrackingTouch(s: SeekBar?) {}
+                          override fun onStopTrackingTouch(s: SeekBar?) {}
+                      })
+
+                  val grid = findViewById<GridLayout>(R.id.effectGrid)
+                  for (name in effectNames) {
+                      val b = Button(this).apply {
+                          text = name
+                          isAllCaps = false
+                          layoutParams = GridLayout.LayoutParams(
+                              GridLayout.spec(GridLayout.UNDEFINED, 1f),
+                              GridLayout.spec(GridLayout.UNDEFINED, 1f)
+                          ).apply { setMargins(6, 6, 6, 6); width = 0 }
+                          setOnClickListener { onEffectClicked(name) }
+                      }
+                      buttons[name] = b
+                      grid.addView(b)
+                  }
+                  refreshButtonColors()
+              }
+
+              private fun onEffectClicked(name: String) {
+                  if (name == "Reset All") {
+                      active.clear()
+                  } else {
+                      if (!active.add(name)) active.remove(name)
+                      if (name == "Full Bass Distort" && name in active) active.remove("Bass Boost")
+                      if (name == "Bass Boost" && name in active) active.remove("Full Bass Distort")
+                  }
+                  refreshButtonColors()
+                  applyAll()
+              }
+
+              private fun refreshButtonColors() {
+                  for ((name, b) in buttons) {
+                      val on = name in active
+                      b.backgroundTintList = ColorStateList.valueOf(
+                          if (on) Color.parseColor("#E53935") else Color.parseColor("#37474F")
+                      )
+                      b.setTextColor(Color.WHITE)
+                  }
+              }
+
+              private fun loadTrack(uri: Uri) {
+                  releasePlayer()
+                  try {
+                      player = MediaPlayer().apply {
+                          setDataSource(this@MainActivity, uri)
+                          isLooping = true
+                          prepare()
+                      }
+                  } catch (e: Exception) {
+                      Toast.makeText(this, "Could not play file", Toast.LENGTH_SHORT).show()
+                      return
+                  }
+                  val session = player!!.audioSessionId
+                  bassFx = try { BassBoost(0, session).apply { enabled = true } } catch (e: Exception) { null }
+                  loudFx = try { LoudnessEnhancer(session).apply { enabled = true } } catch (e: Exception) { null }
+                  eqFx = try { Equalizer(0, session).apply { enabled = true } } catch (e: Exception) { null }
+                  virtFx = try { Virtualizer(0, session).apply { enabled = true } } catch (e: Exception) { null }
+
+                  findViewById<TextView>(R.id.trackName).text = queryName(uri)
+                  applyAll()
+                  player?.start()
+              }
+
+              private fun applyAll() {
+                  val p = player ?: return
+
+                  val base = minOf(volume, 100) / 100f
+                  p.setVolume(base, base)
+                  var gainMb = if (volume > 100) (volume - 100) * 15 else 0
+
+                  val bassStrength = when {
+                      "Full Bass Distort" in active -> 1000
+                      "Bass Boost" in active -> 700
+                      else -> 0
+                  }
+                  try {
+                      bassFx?.let {
+                          if (it.strengthSupported) it.setStrength(bassStrength.toShort())
+                      }
+                  } catch (_: Exception) {}
+
+                  if ("Full Bass Distort" in active) gainMb += 1500
+                  if ("Loud Mode" in active) gainMb += 800
+                  try { loudFx?.setTargetGain(gainMb) } catch (_: Exception) {}
+
+                  try {
+                      eqFx?.let { eq ->
+                          val range = eq.bandLevelRange
+                          val min = range[0].toInt()
+                          val max = range[1].toInt()
+                          for (band in 0 until eq.numberOfBands) {
+                              val hz = eq.getCenterFreq(band.toShort()) / 1000
+                              var level = 0
+                              if ("Bass Boost" in active && hz < 250) level += max / 2
+                              if ("Full Bass Distort" in active && hz < 400) level += max
+                              if ("Treble Boost" in active && hz > 4000) level += max * 2 / 3
+                              if ("Vocal Boost" in active && hz in 1000..4000) level += max / 2
+                              eq.setBandLevel(band.toShort(), level.coerceIn(min, max).toShort())
+                          }
+                      }
+                  } catch (_: Exception) {}
+
+                  try {
+                      virtFx?.let {
+                          if (it.strengthSupported) {
+                              it.setStrength((if ("3D Surround" in active) 1000 else 0).toShort())
+                          }
+                      }
+                  } catch (_: Exception) {}
+              }
+
+              private fun queryName(uri: Uri): String {
+                  contentResolver.query(uri, null, null, null, null)?.use { c ->
+                      val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                      if (i >= 0 && c.moveToFirst()) return c.getString(i)
+                  }
+                  return "Unknown track"
+              }
+
+              private fun releasePlayer() {
+                  bassFx?.release(); loudFx?.release(); eqFx?.release(); virtFx?.release()
+                  bassFx = null; loudFx = null; eqFx = null; virtFx = null
+                  player?.release(); player = null
+              }
+
+              override fun onDestroy() {
+                  releasePlayer()
+                  super.onDestroy()
+              }
+          }
+          EOF
+
+      - name: Build Debug APK
+        run: gradle assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: bass-booster-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
